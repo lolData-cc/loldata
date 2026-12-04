@@ -67,6 +67,7 @@ import BillingCancelPage from "@/pages/billingcancel";
 import ContactPage from "@/pages/contactpage";
 import StatusPage from "@/pages/statuspage";
 import { QuickSlotsRail } from "@/components/home-shortcuts/QuickSlotsRail";
+import { BackendOfflineBanner } from "@/components/backendofflinebanner";
 //
 
 declare global {
@@ -188,6 +189,8 @@ export function RootLayout({
             site-wide. Gated by the Preferences → Customizations toggle
             (renders nothing when off). */}
         <QuickSlotsRail />
+        {/* Only rendered while the backend is unreachable (see lib/backendStatus) */}
+        <BackendOfflineBanner />
       </div>
     </>
   )

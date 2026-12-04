@@ -45,6 +45,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
 import { ShowMoreMatches } from "@/components/showmorematches"
 import { API_BASE_URL, BOX_API_BASE_URL } from "@/config"
+import { isBackendUp } from "@/lib/backendStatus"
 import UltraTechBackground from "@/components/techdetails"
 import { useDisableTechBackground } from "@/hooks/useDisableTechBackground"
 import { useDisableMatchTransition } from "@/hooks/useDisableMatchTransition"
@@ -291,6 +292,9 @@ export default function SummonerPage() {
   const [matchCtxMenu, setMatchCtxMenu] = useState<{ x: number; y: number; matchId: string; isJungler: boolean } | null>(null);
   const [showReportModal, setShowReportModal] = useState(false);
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
+  // True when the profile could not load because OUR servers are unreachable —
+  // shown in place of the page, never as "summoner not found".
+  const [serviceDown, setServiceDown] = useState(false);
 
   const { enabled: showRanked5 } = useShowRanked5();
   const [mobileLiveOpen, setMobileLiveOpen] = useState(false); // phone LIVE viewer (desktop card has its own trigger)
@@ -1036,6 +1040,7 @@ export default function SummonerPage() {
       setRefreshing(true)
     } else {
       setLoading(true)
+      setServiceDown(false)
       setSummonerInfo(null);
       setMatches([]);
       setTopChampionsSeason([]);
@@ -1065,6 +1070,10 @@ export default function SummonerPage() {
         // Same reasoning as the catch below: never evict a working page
         // because a refresh came back empty.
         if (soft) { setRefreshing(false); return }
+        // ⚠️ "Not found" is a claim about the player, so make it only when the
+        // servers actually answered. With the backend down every lookup used to
+        // land here and tell people they had misspelled their own name.
+        if (summonerResult.offline) { setServiceDown(true); setLoading(false); return }
         navigate("/404", {
           state: {
             message: "Summoner not found",
@@ -1132,6 +1141,13 @@ export default function SummonerPage() {
         setRefreshing(false)
         return
       }
+      // A thrown fetch is almost always the network, not the player: ask the
+      // status probe before calling it a 404 (see the branch above).
+      if (!(await isBackendUp(true))) {
+        setServiceDown(true)
+        setLoading(false)
+        return
+      }
       navigate("/404", {
         state: {
           message: "Summoner not found",
@@ -1160,7 +1176,7 @@ export default function SummonerPage() {
     );
   }
 
-  async function fetchSummonerInfo(name: string, tag: string, region: string): Promise<{ found: boolean; cooldownRemaining: number }> {
+  async function fetchSummonerInfo(name: string, tag: string, region: string): Promise<{ found: boolean; cooldownRemaining: number; offline?: boolean }> {
     try {
       const res = await fetch(`${API_BASE_URL}/api/summoner`, {
         method: "POST",
@@ -1168,7 +1184,9 @@ export default function SummonerPage() {
         body: JSON.stringify({ name, tag, region }),
       })
 
-      if (!res.ok) return { found: false, cooldownRemaining: 0 }
+      // 5xx = our side (Cloudflare answers 530 for a dead origin); anything
+      // else that is not ok is a real answer about the player.
+      if (!res.ok) return { found: false, cooldownRemaining: 0, offline: res.status >= 500 }
 
       const data = await res.json()
       if (!data.summoner) return { found: false, cooldownRemaining: 0 }
@@ -1180,7 +1198,8 @@ export default function SummonerPage() {
 
       return { found: true, cooldownRemaining: cd }
     } catch {
-      return { found: false, cooldownRemaining: 0 }
+      // the request never got an answer — the network or our servers
+      return { found: false, cooldownRemaining: 0, offline: true }
     }
   }
 
@@ -1429,6 +1448,43 @@ export default function SummonerPage() {
             );
           })()
         )}
+      </div>
+    );
+  }
+
+  // Our servers could not be reached: say so, on the player's own URL (so a
+  // reload is the retry and the link stays shareable), and never blame the name.
+  // Placed after every hook in this component, so the early return is safe.
+  if (serviceDown) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-5 px-4 text-center font-jetbrains">
+        <span className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.3em] text-citrine/80">
+          <span aria-hidden className="h-1.5 w-1.5 rotate-45 bg-citrine" />
+          Service offline
+        </span>
+        <h1 className="font-mechano text-2xl uppercase tracking-wide text-flash/85 md:text-3xl">
+          Profiles are offline
+        </h1>
+        <p className="max-w-md text-xs leading-relaxed tracking-[0.06em] text-flash/45">
+          We couldn't reach lolData's servers to load{" "}
+          <span className="text-flash/75">{name}#{tag}</span>. That's on our side — the name is fine.
+        </p>
+        <div className="mt-2 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => refreshData()}
+            className="rounded-[3px] bg-jade/10 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-jade shadow-[inset_0_0_0_1px_rgba(0,217,146,0.35)] transition-colors hover:bg-jade/20 cursor-clicker"
+          >
+            Try again
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/champions")}
+            className="rounded-[3px] px-4 py-2 text-[11px] uppercase tracking-[0.16em] text-flash/50 transition-colors hover:bg-flash/5 hover:text-flash/75 cursor-clicker"
+          >
+            Browse champions
+          </button>
+        </div>
       </div>
     );
   }

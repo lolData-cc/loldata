@@ -17,6 +17,7 @@ import { Eye } from "lucide-react"
 import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { motion, useInView } from "framer-motion"
+import { API_BASE_URL } from "@/config"
 
 type LiveStreamer = {
   id: string
@@ -29,9 +30,12 @@ type LiveStreamer = {
   region: string | null
 }
 
+// ⚠️ It fell back to http://localhost:3001, which shipped in the production
+// bundle: every visitor's browser tried to reach a server on their own machine.
+// The site-wide API base is the right fallback.
 const API_BASE =
   import.meta.env.VITE_BACKEND_URL?.replace(/\/$/, "") ||
-  "http://localhost:3001"
+  API_BASE_URL
 
 const SCROLL_DURATION_S = 35
 
